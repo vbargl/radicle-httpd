@@ -40,17 +40,13 @@ for repo in visible hidden; do
 done
 rid=$(cat visible.rid)
 hidden=$(cat hidden.rid)
-openssl rand -hex 32 > token
-args=(--user "$(id -u):$(id -g)" -v "$RAD_HOME:/data" -v "$work/token:/token:ro")
+args=(--user "$(id -u):$(id -g)" -v "$RAD_HOME:/data")
 if timeout 10 docker run --rm "${args[@]}" "$image" > startup.log 2>&1; then
-  echo 'Missing configuration was accepted' >&2
+  echo 'Missing OIDC configuration was accepted' >&2
   exit 1
 fi
-grep -q FORGE_RIDS startup.log || { cat startup.log; exit 1; }
-container=$(docker run -d "${args[@]}" -p 127.0.0.1::8080 -e FORGE_RIDS="$rid" -e FORGE_TOKEN_FILE=/token \
-  "$image" --listen 0.0.0.0:8080 --alias project "$rid")
-url=http://$(docker port "$container" 8080/tcp)
-auth=(-u "forge:$(cat token)")
+grep -q FORGE_ISSUER startup.log || { cat startup.log; exit 1; }
+
 check() {
   local expected=$1 path=$2 status
   shift 2
@@ -58,26 +54,6 @@ check() {
   echo "$status $path"
   [[ $status == "$expected" ]]
 }
-for path in "api/v1/repos/$rid" "raw/$rid/head/marker" 'project.git/info/refs?service=git-upload-pack'; do
-  check 401 "$path"
-  check 401 "$path" -u forge:wrong
-  check 200 "$path" "${auth[@]}"
-done
-check 200 'api/v1/repos?show=all' "${auth[@]}"
-grep -q "$rid" body
-if grep -q "$hidden" body; then exit 1; fi
-for path in "api/v1/repos/$hidden" "raw/$hidden/head/marker" "$hidden.git/info/refs?service=git-upload-pack"; do
-  check 404 "$path" "${auth[@]}"
-done
-check 404 project.git/git-receive-pack -X POST "${auth[@]}"
-# Git executes the helper later with the temporary HOME.
-# shellcheck disable=SC2016
-git -c credential.helper='!f() { echo username=forge; echo password=$(cat "$HOME/token"); }; f' clone -q "$url/project.git" fetched
-cmp visible/marker fetched/marker
-echo "Authenticated clone matched the fixture"
-
-docker rm -f "$container" >/dev/null
-container=
 delegate=$(rad self --did)
 for user in allowed other; do
   echo | RAD_HOME="$work/$user" rad auth --alias "$user" --stdin
@@ -89,14 +65,16 @@ other=$(cat other.did)
 sha=$(git -C visible rev-parse HEAD)
 "${PYTHON:-python3}" "$suite/tokens.py" "$delegate" "$allowed" "$other"
 
-if timeout 10 docker run --rm "${args[@]}" -e FORGE_AUTH_MODE=proxy "$image" > startup.log 2>&1; then
-  echo 'Removed proxy mode was accepted' >&2
-  exit 1
-fi
-grep -q 'unknown FORGE_AUTH_MODE' startup.log || { cat startup.log; exit 1; }
+for mode in proxy shared; do
+  if timeout 10 docker run --rm "${args[@]}" -e FORGE_AUTH_MODE="$mode" "$image" > startup.log 2>&1; then
+    echo "Removed $mode mode was accepted" >&2
+    exit 1
+  fi
+  grep -q 'unknown FORGE_AUTH_MODE' startup.log || { cat startup.log; exit 1; }
+done
 
 echo "Testing oidc"
-options=(-e FORGE_AUTH_MODE=oidc -v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
+options=(-v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
   -e FORGE_AUDIENCE=forge -e FORGE_JWKS_FILE=/jwks -e FORGE_DID_CLAIM=radicle_did)
 reader=(-H "Authorization: Bearer $(cat allowed.jwt)")
 owner=(-H "Authorization: Bearer $(cat delegate.jwt)")
@@ -105,7 +83,7 @@ container=$(docker run -d "${args[@]}" -p 127.0.0.1::8080 "${options[@]}" \
   "$image" --listen 0.0.0.0:8080 --alias project "$rid")
 url=http://$(docker port "$container" 8080/tcp)
 check 401 api/v1/repos -H "X-Radicle-Did: $delegate"
-check 401 api/v1/repos "${auth[@]}"
+check 401 api/v1/repos -u forge:obsolete
 for bad in expired later issuer audience signature invalid missing id; do
   check 401 api/v1/repos -H "Authorization: Bearer $(cat "$bad.jwt")"
 done
@@ -116,6 +94,7 @@ for path in "api/v1/repos/$rid" "api/v1/repos/$rid/tree/$sha/" "raw/$rid/head/ma
   check 200 "$path" "${reader[@]}"
   check 404 "$path" "${denied[@]}"
 done
+check 404 project.git/git-receive-pack -X POST "${reader[@]}"
 check 200 'api/v1/repos?show=all' "${reader[@]}"
 grep -q "$rid" body
 if grep -q "$hidden" body; then exit 1; fi

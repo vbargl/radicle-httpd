@@ -10,7 +10,7 @@ commit [11cf896b](https://github.com/radicle-dev/radicle-gui/commit/11cf896b903f
 Nix applies files named `NN_<name>.patch` from [patches/](patches/)
 in filename order while building in the Nix store. Paths in each patch are relative
 to the submodule root. [01_oidc.patch](patches/01_oidc.patch) carries the existing
-OIDC and shared credential support from the previous fork.
+OIDC support from the previous fork.
 
 For an upgrade, check out the next upstream HTTP release commit in
 `radicle-gui`, refresh the patches in filename order, and update the
@@ -22,7 +22,7 @@ packaging as well.
 ## Trust model
 
 Use a dedicated peer authorized to replicate the private repositories it
-serves. Each process runs one authentication mode. Every route requires
+serves. Every route requires
 authentication, including public repository reads. Credentials grant read access
 to entire repositories, including issues, patches, raw files and object history.
 Hidden Git refs do not isolate objects. Push through native Radicle.
@@ -34,12 +34,6 @@ search. The gateway has not had a security audit. It does not fix
 Keep private peers isolated.
 
 ## Authentication
-
-Set `FORGE_AUTH_MODE` to one of the values below. The default is `shared`
-for compatibility with the 0.1.0 prerelease. Choose the mode explicitly in
-new deployments. Restart after rotating credentials or keys.
-
-### oidc
 
 Send a signed JWT access token as `Authorization: Bearer <token>`. The gateway
 validates RS256 using a locally provisioned JWKS. It requires a signing key
@@ -61,20 +55,13 @@ fresh tokens from the issuer. Use short lifetimes to bound revocation delay.
 
 The current repository identity document controls reads. A private repository
 allows its delegates and explicitly allowed DIDs. The server trusts the issuer
-to bind the caller to that DID. The shared repository list does not apply to
-OIDC mode.
-
-### shared
-
-All clients use the same Basic credential and see the same selected private
-repositories. Keep this mode for single-trust-domain deployments. The run
-command below demonstrates it.
+to bind the caller to that DID. Restart the daemon after rotating keys.
 
 ## Build and test
 
 Initialize the checkout with `git submodule update --init`.
 
-On x86_64 Linux with Nix flakes, Docker, jq, OpenSSL and Python 3 with cryptography, run the following from the checkout.
+On x86_64 Linux with Nix flakes, Docker, jq and Python 3 with cryptography, run the following from the checkout.
 
 ```sh
 nix build "git+file://$PWD?submodules=1#image"
@@ -87,24 +74,18 @@ identities and repositories, then checks the HTTP API and Git clone. It never
 starts a Radicle node. Set RAD_ARCHIVE to an absolute path to the same CLI
 archive for an offline test. The default flake output is the server binary.
 
-## Run in shared mode
+## Run
 
-Mount a dedicated initialized Radicle home at /data, writable by the container
-user (UID and GID 1000 by default). Protect its identity and databases.
-Mount a separate read-only secret file containing a random token with at
-least 32 printable ASCII characters without spaces. The server reads it once
-at startup. Restart to rotate. Missing configuration prevents startup.
+Mount an initialized Radicle home at `/data`, writable by the container user
+(UID and GID 1000 by default), and mount the issuer JWKS read-only.
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -v "$RAD_HOME:/data" -v "$TOKEN_FILE:/run/forge-token:ro" \
-  -e FORGE_AUTH_MODE=shared -e FORGE_TOKEN_FILE=/run/forge-token -e FORGE_RIDS="$RID" \
+  -v "$RAD_HOME:/data" -v "$JWKS_FILE:/run/forge-jwks.json:ro" \
+  -e FORGE_ISSUER -e FORGE_AUDIENCE -e FORGE_DID_CLAIM \
+  -e FORGE_JWKS_FILE=/run/forge-jwks.json \
   radicle-httpd:local --listen 0.0.0.0:8080 --alias project "$RID"
 ```
-
-FORGE_RIDS accepts comma-separated full IDs including the rad: prefix. An alias
-only names a repository. It cannot grant access. Use username `forge` and the
-token as the password through a Git credential helper or client secret store.
 
 - Git clients can fetch `/project.git` or `/<rid>.git`.
 - Explorer clients can query `/api/v1/repos?show=all` and `/api/v1/repos/<rid>`.

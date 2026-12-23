@@ -1,5 +1,5 @@
 diff --git a/explorer/Cargo.lock b/explorer/Cargo.lock
-index cded49f58631afc89f6cd5bcb0e406222f17014b..522b215196d60890353267853cab237b6ff555f6 100644
+index cded49f58631afc89f6cd5bcb0e406222f17014b..a12de2576791da0e98db575a05cb5afe5538faba 100644
 --- a/explorer/Cargo.lock
 +++ b/explorer/Cargo.lock
 @@ -2767,6 +2767,7 @@ dependencies = [
@@ -10,27 +10,11 @@ index cded49f58631afc89f6cd5bcb0e406222f17014b..522b215196d60890353267853cab237b
   "lexopt",
   "lru",
   "mime_guess",
-@@ -2780,6 +2781,7 @@ dependencies = [
-  "radicle-surf",
-  "serde",
-  "serde_json",
-+ "subtle",
-  "tempfile",
-  "thiserror 2.0.19",
-  "tokio",
 diff --git a/explorer/crates/radicle-httpd/Cargo.toml b/explorer/crates/radicle-httpd/Cargo.toml
-index ec76f3d905aa9d4bcf772f0000fbb949fb38e203..f4242cec7213aafce21ee4153b79fa2d071b912b 100644
+index ec76f3d905aa9d4bcf772f0000fbb949fb38e203..cb2d0df01c9c392869c33bd130cde805a4b495d5 100644
 --- a/explorer/crates/radicle-httpd/Cargo.toml
 +++ b/explorer/crates/radicle-httpd/Cargo.toml
-@@ -20,6 +20,7 @@ name = "radicle-httpd"
- path = "src/main.rs"
- 
- [dependencies]
-+subtle = "2.6.1"
- anyhow.workspace = true
- axum = { version = "0.8.4", default-features = false, features = ["json", "query", "tokio", "http1"] }
- axum-listener = { version = "0.2.2" }
-@@ -28,6 +29,7 @@ chrono.workspace = true
+@@ -28,6 +28,7 @@ chrono.workspace = true
  futures-util = { version = "0.3.32", default-features = false }
  hyper = { version = "1.6.0", default-features = false }
  infer = { version = "0.19.0" }
@@ -39,7 +23,7 @@ index ec76f3d905aa9d4bcf772f0000fbb949fb38e203..f4242cec7213aafce21ee4153b79fa2d
  lru = { version = "0.18.2" }
  mime_guess = { version = "2.0.5" }
 diff --git a/explorer/crates/radicle-httpd/src/api.rs b/explorer/crates/radicle-httpd/src/api.rs
-index 1b7d68b164e148f8416c8921ef32c61799b78c05..29978c562fd02d1324ffec3f5515d3200c7ecb38 100644
+index 1b7d68b164e148f8416c8921ef32c61799b78c05..168ac33f2ad6653405ac45735c16874d79de2d2c 100644
 --- a/explorer/crates/radicle-httpd/src/api.rs
 +++ b/explorer/crates/radicle-httpd/src/api.rs
 @@ -294,7 +294,7 @@ impl Context {
@@ -47,7 +31,7 @@ index 1b7d68b164e148f8416c8921ef32c61799b78c05..29978c562fd02d1324ffec3f5515d320
          let doc = repo.identity_doc()?;
          // Don't allow accessing private repos.
 -        if doc.visibility().is_private() {
-+        if !crate::auth::visible(rid, &doc) {
++        if !crate::auth::visible(&doc) {
              return Err(Error::NotFound);
          }
          Ok((repo, doc))
@@ -70,12 +54,12 @@ index 1b7d68b164e148f8416c8921ef32c61799b78c05..29978c562fd02d1324ffec3f5515d320
              aliases: &Aliases,
          ) -> Option<Self> {
 -            if info.doc.visibility().is_private() {
-+            if !crate::auth::visible(info.rid, &info.doc) {
++            if !crate::auth::visible(&info.doc) {
                  return None;
              }
              let Ok(Some(index)) = info.doc.project().map(|p| p.name().find(q)) else {
 diff --git a/explorer/crates/radicle-httpd/src/api/v1/delegates.rs b/explorer/crates/radicle-httpd/src/api/v1/delegates.rs
-index ac4a093ab690b1f4e1b14824306d35d18a0c9766..d15a1915a385d6e6b84e300065523defe5e879b8 100644
+index ac4a093ab690b1f4e1b14824306d35d18a0c9766..02f4a91e9ee3192add2a652db8104daa8f31b5ed 100644
 --- a/explorer/crates/radicle-httpd/src/api/v1/delegates.rs
 +++ b/explorer/crates/radicle-httpd/src/api/v1/delegates.rs
 @@ -40,7 +40,7 @@ async fn delegates_repos_handler(
@@ -83,7 +67,7 @@ index ac4a093ab690b1f4e1b14824306d35d18a0c9766..d15a1915a385d6e6b84e300065523def
                  .repositories()?
                  .into_iter()
 -                .filter(|repo| repo.doc.visibility().is_public())
-+                .filter(|repo| crate::auth::visible(repo.rid, &repo.doc))
++                .filter(|repo| crate::auth::visible(&repo.doc))
                  .filter(|repo| repo.doc.delegates().iter().any(|d| *d == did))
                  .collect::<Vec<_>>(),
              RepoQuery::Pinned => storage
@@ -92,7 +76,7 @@ index ac4a093ab690b1f4e1b14824306d35d18a0c9766..d15a1915a385d6e6b84e300065523def
                      }
                  })
 -                .filter(|repo| repo.doc.visibility().is_public())
-+                .filter(|repo| crate::auth::visible(repo.rid, &repo.doc))
++                .filter(|repo| crate::auth::visible(&repo.doc))
                  .filter(|repo| repo.doc.delegates().iter().any(|d| *d == did))
                  .collect::<Vec<_>>(),
          };
@@ -142,7 +126,7 @@ index 8f5c46a9f65d1ad1aea8ec0b95960f52c2962152..40b964823bfaf4e5efc520136775745c
      let policies = ctx.profile.policies()?;
      let policy = policies.seed_policy(&rid)?;
 diff --git a/explorer/crates/radicle-httpd/src/api/v1/repos.rs b/explorer/crates/radicle-httpd/src/api/v1/repos.rs
-index a25411c6504ceb783075e0f520d24962f2f593f4..9a898f8e5e22e30d38803320e2ed50c5a30046c7 100644
+index a25411c6504ceb783075e0f520d24962f2f593f4..2e2d44fd58b3e6451d4a8567f4d3adc2d92201c1 100644
 --- a/explorer/crates/radicle-httpd/src/api/v1/repos.rs
 +++ b/explorer/crates/radicle-httpd/src/api/v1/repos.rs
 @@ -116,7 +116,7 @@ mod storage {
@@ -150,7 +134,7 @@ index a25411c6504ceb783075e0f520d24962f2f593f4..9a898f8e5e22e30d38803320e2ed50c5
                  .repositories()?
                  .into_iter()
 -                .filter(|repo| repo.doc.visibility().is_public())
-+                .filter(|repo| crate::auth::visible(repo.rid, &repo.doc))
++                .filter(|repo| crate::auth::visible(&repo.doc))
                  .collect::<Vec<_>>(),
              RepoQuery::Pinned => storage
                  .repositories_by_id(pinned.repositories.iter())
@@ -159,17 +143,17 @@ index a25411c6504ceb783075e0f520d24962f2f593f4..9a898f8e5e22e30d38803320e2ed50c5
                      }
                  })
 -                .filter(|repo| repo.doc.visibility().is_public())
-+                .filter(|repo| crate::auth::visible(repo.rid, &repo.doc))
++                .filter(|repo| crate::auth::visible(&repo.doc))
                  .collect::<Vec<_>>(),
          };
  
 diff --git a/explorer/crates/radicle-httpd/src/auth.rs b/explorer/crates/radicle-httpd/src/auth.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..70db9b3ffdfe136cceef701ef3d90f442389a5c5
+index 0000000000000000000000000000000000000000..ef554ed026304f3c6e8b6a5c31f3097d1794c072
 --- /dev/null
 +++ b/explorer/crates/radicle-httpd/src/auth.rs
-@@ -0,0 +1,175 @@
-+use std::{env, fs, sync::Arc};
+@@ -0,0 +1,113 @@
++use std::{env, fs};
 +
 +use anyhow::{ensure, Context};
 +use axum::{
@@ -178,45 +162,28 @@ index 0000000000000000000000000000000000000000..70db9b3ffdfe136cceef701ef3d90f44
 +    middleware::Next,
 +    response::{IntoResponse, Response},
 +};
-+use base64::Engine as _;
 +use jsonwebtoken::{
 +    decode, decode_header,
 +    jwk::{JwkSet, KeyAlgorithm, PublicKeyUse},
 +    Algorithm, DecodingKey, Validation,
 +};
-+use radicle::identity::{Did, Doc, RepoId};
-+use subtle::ConstantTimeEq;
-+
-+#[derive(Clone)]
-+pub(crate) enum Reader {
-+    Shared(Arc<Vec<RepoId>>),
-+    Peer(Did),
-+}
++use radicle::identity::{Did, Doc};
 +
 +tokio::task_local! {
-+    pub(crate) static READER: Reader;
++    pub(crate) static READER: Did;
 +}
 +
-+pub(crate) fn visible(rid: RepoId, doc: &Doc) -> bool {
++pub(crate) fn visible(doc: &Doc) -> bool {
 +    doc.is_public()
 +        || READER
-+            .try_with(|reader| match reader {
-+                Reader::Shared(ids) => ids.contains(&rid),
-+                Reader::Peer(did) => doc.is_visible_to(did),
-+            })
++            .try_with(|did| doc.is_visible_to(did))
 +            .unwrap_or(false)
 +}
 +
-+pub(crate) enum Auth {
-+    Shared {
-+        expected: String,
-+        ids: Arc<Vec<RepoId>>,
-+    },
-+    Oidc {
-+        keys: JwkSet,
-+        validation: Box<Validation>,
-+        claim: String,
-+    },
++pub(crate) struct Auth {
++    keys: JwkSet,
++    validation: Validation,
++    claim: String,
 +}
 +
 +fn required(name: &str) -> anyhow::Result<String> {
@@ -225,110 +192,65 @@ index 0000000000000000000000000000000000000000..70db9b3ffdfe136cceef701ef3d90f44
 +    Ok(value)
 +}
 +
-+fn token(name: &str) -> anyhow::Result<String> {
-+    let value = fs::read_to_string(required(name)?)?;
-+    let value = value.trim_end();
-+    ensure!(
-+        value.len() >= 32 && value.bytes().all(|b| b.is_ascii_graphic()),
-+        "invalid token file"
-+    );
-+    Ok(value.to_owned())
-+}
-+
 +impl Auth {
 +    pub(crate) fn load() -> anyhow::Result<Self> {
-+        let mode = env::var("FORGE_AUTH_MODE").unwrap_or_else(|_| "shared".into());
-+        match mode.as_str() {
-+            "shared" => {
-+                let ids = required("FORGE_RIDS")?
-+                    .split(',')
-+                    .map(|s| s.trim().parse::<RepoId>())
-+                    .collect::<Result<Vec<_>, _>>()?;
-+                let token = token("FORGE_TOKEN_FILE")?;
-+                let encoded =
-+                    base64::engine::general_purpose::STANDARD.encode(format!("forge:{token}"));
-+                Ok(Self::Shared {
-+                    expected: format!("Basic {encoded}"),
-+                    ids: Arc::new(ids),
-+                })
-+            }
-+            "oidc" => {
-+                let issuer = required("FORGE_ISSUER")?;
-+                ensure!(issuer.starts_with("https://"), "issuer must use HTTPS");
-+                let mut validation = Validation::new(Algorithm::RS256);
-+                validation.set_issuer(&[issuer]);
-+                validation.set_audience(&[required("FORGE_AUDIENCE")?]);
-+                validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
-+                validation.validate_nbf = true;
-+                validation.leeway = 0;
-+                let keys: JwkSet =
-+                    serde_json::from_slice(&fs::read(required("FORGE_JWKS_FILE")?)?)?;
-+                ensure!(!keys.keys.is_empty(), "empty JWKS");
-+                Ok(Self::Oidc {
-+                    keys,
-+                    validation: Box::new(validation),
-+                    claim: required("FORGE_DID_CLAIM")?,
-+                })
-+            }
-+            _ => anyhow::bail!("unknown FORGE_AUTH_MODE"),
-+        }
++        let mode = env::var("FORGE_AUTH_MODE").unwrap_or_else(|_| "oidc".into());
++        ensure!(mode == "oidc", "unknown FORGE_AUTH_MODE");
++        let issuer = required("FORGE_ISSUER")?;
++        ensure!(issuer.starts_with("https://"), "issuer must use HTTPS");
++        let mut validation = Validation::new(Algorithm::RS256);
++        validation.set_issuer(&[issuer]);
++        validation.set_audience(&[required("FORGE_AUDIENCE")?]);
++        validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
++        validation.validate_nbf = true;
++        validation.leeway = 0;
++        let keys: JwkSet =
++            serde_json::from_slice(&fs::read(required("FORGE_JWKS_FILE")?)?)?;
++        ensure!(!keys.keys.is_empty(), "empty JWKS");
++        Ok(Self {
++            keys,
++            validation,
++            claim: required("FORGE_DID_CLAIM")?,
++        })
 +    }
 +
-+    fn authenticate(&self, headers: &HeaderMap) -> Option<Reader> {
++    fn authenticate(&self, headers: &HeaderMap) -> Option<Did> {
 +        let mut credentials = headers.get_all("authorization").iter();
 +        let credential = credentials.next()?.to_str().ok()?;
 +        if credentials.next().is_some() {
 +            return None;
 +        }
-+        match self {
-+            Self::Shared { expected, ids } => {
-+                if !bool::from(credential.as_bytes().ct_eq(expected.as_bytes())) {
-+                    return None;
-+                }
-+                Some(Reader::Shared(ids.clone()))
-+            }
-+            Self::Oidc {
-+                keys,
-+                validation,
-+                claim,
-+            } => {
-+                let jwt = credential.strip_prefix("Bearer ")?;
-+                let header = decode_header(jwt).ok()?;
-+                if header.alg != Algorithm::RS256
-+                    || !matches!(header.typ.as_deref(), Some("at+jwt" | "application/at+jwt"))
-+                {
-+                    return None;
-+                }
-+                let jwk = keys.find(&header.kid?)?;
-+                if !matches!(
-+                    jwk.common.public_key_use,
-+                    None | Some(PublicKeyUse::Signature)
-+                ) || !matches!(jwk.common.key_algorithm, None | Some(KeyAlgorithm::RS256))
-+                {
-+                    return None;
-+                }
-+                let key = DecodingKey::from_jwk(jwk).ok()?;
-+                let claims = decode::<serde_json::Value>(jwt, &key, validation)
-+                    .ok()?
-+                    .claims;
-+                if claims.get("sub")?.as_str()?.is_empty() {
-+                    return None;
-+                }
-+                Some(Reader::Peer(claims.get(claim)?.as_str()?.parse().ok()?))
-+            }
++        let jwt = credential.strip_prefix("Bearer ")?;
++        let header = decode_header(jwt).ok()?;
++        if header.alg != Algorithm::RS256
++            || !matches!(header.typ.as_deref(), Some("at+jwt" | "application/at+jwt"))
++        {
++            return None;
 +        }
++        let jwk = self.keys.find(&header.kid?)?;
++        if !matches!(
++            jwk.common.public_key_use,
++            None | Some(PublicKeyUse::Signature)
++        ) || !matches!(jwk.common.key_algorithm, None | Some(KeyAlgorithm::RS256))
++        {
++            return None;
++        }
++        let key = DecodingKey::from_jwk(jwk).ok()?;
++        let claims = decode::<serde_json::Value>(jwt, &key, &self.validation)
++            .ok()?
++            .claims;
++        if claims.get("sub")?.as_str()?.is_empty() {
++            return None;
++        }
++        claims.get(&self.claim)?.as_str()?.parse().ok()
 +    }
 +
 +    pub(crate) async fn serve(&self, mut req: Request<Body>, next: Next) -> Response {
 +        let Some(reader) = self.authenticate(req.headers()) else {
-+            let challenge = match self {
-+                Self::Shared { .. } => "Basic realm=forge",
-+                Self::Oidc { .. } => "Bearer realm=forge",
-+            };
 +            return (
 +                StatusCode::UNAUTHORIZED,
 +                [
-+                    ("www-authenticate", challenge),
++                    ("www-authenticate", "Bearer realm=forge"),
 +                    ("cache-control", "no-store"),
 +                ],
 +            )
@@ -345,7 +267,7 @@ index 0000000000000000000000000000000000000000..70db9b3ffdfe136cceef701ef3d90f44
 +    }
 +}
 diff --git a/explorer/crates/radicle-httpd/src/git.rs b/explorer/crates/radicle-httpd/src/git.rs
-index 7510ec09cf16ca819c26fc99ed3ae3251d9ac365..63e93298d079a1db7ae74f9dcca6c6f23ffa2d1d 100644
+index 7510ec09cf16ca819c26fc99ed3ae3251d9ac365..68e7bbb739a8bc6f78ef479eb52c0647cf8930f1 100644
 --- a/explorer/crates/radicle-httpd/src/git.rs
 +++ b/explorer/crates/radicle-httpd/src/git.rs
 @@ -90,12 +90,22 @@ async fn git_http_backend(
@@ -356,7 +278,7 @@ index 7510ec09cf16ca819c26fc99ed3ae3251d9ac365..63e93298d079a1db7ae74f9dcca6c6f2
 +    // Only expose Smart HTTP reads on explicitly enabled private repositories.
      let doc = profile.storage.repository(id)?.identity_doc()?;
 -    if doc.visibility().is_private() {
-+    if !crate::auth::visible(id, &doc) {
++    if !crate::auth::visible(&doc) {
          return Err(Error::NotFound);
      }
  
@@ -440,7 +362,7 @@ index da6f179112f15842937198f4fc45fa137609d83c..2819dfb9d27a96841e66185f9f748d36
              TraceLayer::new_for_http()
                  .make_span_with(move |request: &Request<Body>| {
 diff --git a/explorer/crates/radicle-httpd/src/raw.rs b/explorer/crates/radicle-httpd/src/raw.rs
-index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b802ce4a3 100644
+index 9c723cb84d00230999314aae376d1c366e25d868..7bcfac883bc01d6792be93314632efd7fddffb1a 100644
 --- a/explorer/crates/radicle-httpd/src/raw.rs
 +++ b/explorer/crates/radicle-httpd/src/raw.rs
 @@ -148,7 +148,7 @@ async fn commit_handler(
@@ -448,7 +370,7 @@ index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b
  
      // Do not allow accessing private repos.
 -    if repo.identity_doc()?.visibility().is_private() {
-+    if !crate::auth::visible(rid, &repo.identity_doc()?.doc) {
++    if !crate::auth::visible(&repo.identity_doc()?.doc) {
          return Err(Error::NotFound);
      }
  
@@ -457,7 +379,7 @@ index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b
  
      // Don't allow downloading raw files for private repos.
 -    if repo.identity_doc()?.visibility().is_private() {
-+    if !crate::auth::visible(rid, &repo.identity_doc()?.doc) {
++    if !crate::auth::visible(&repo.identity_doc()?.doc) {
          return Err(Error::NotFound);
      }
  
@@ -466,7 +388,7 @@ index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b
  
      // Do not allow downloading tarballs for private repos.
 -    if repo.identity_doc()?.visibility().is_private() {
-+    if !crate::auth::visible(rid, &repo.identity_doc()?.doc) {
++    if !crate::auth::visible(&repo.identity_doc()?.doc) {
          return Err(Error::NotFound);
      }
  
@@ -475,7 +397,7 @@ index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b
  
      // Don't allow downloading raw files for private repos.
 -    if repo.identity_doc()?.visibility().is_private() {
-+    if !crate::auth::visible(rid, &repo.identity_doc()?.doc) {
++    if !crate::auth::visible(&repo.identity_doc()?.doc) {
          return Err(Error::NotFound);
      }
  
@@ -484,7 +406,7 @@ index 9c723cb84d00230999314aae376d1c366e25d868..cf61f12753e1d6db8beb0ddb5a6ca58b
  
      // Don't allow downloading raw files for private repos.
 -    if repo.identity_doc()?.visibility().is_private() {
-+    if !crate::auth::visible(rid, &repo.identity_doc()?.doc) {
++    if !crate::auth::visible(&repo.identity_doc()?.doc) {
          return Err(Error::NotFound);
      }
  
