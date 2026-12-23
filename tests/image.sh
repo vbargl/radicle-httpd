@@ -45,7 +45,7 @@ if timeout 10 docker run --rm "${args[@]}" "$image" > startup.log 2>&1; then
   echo 'Missing OIDC configuration was accepted' >&2
   exit 1
 fi
-grep -q FORGE_ISSUER startup.log || { cat startup.log; exit 1; }
+grep -q RADICLE_ISSUER startup.log || { cat startup.log; exit 1; }
 
 check() {
   local expected=$1 path=$2 status
@@ -66,8 +66,8 @@ sha=$(git -C visible rev-parse HEAD)
 "${PYTHON:-python3}" "$suite/tokens.py" "$delegate" "$allowed" "$other"
 
 echo "Testing oidc"
-options=(-v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
-  -e FORGE_AUDIENCE=forge -e FORGE_JWKS_FILE=/jwks -e FORGE_DID_CLAIM=radicle_did)
+options=(-v "$work/jwks:/run/radicle-httpd/jwks.json:ro" -e RADICLE_ISSUER=https://issuer.invalid
+  -e RADICLE_AUDIENCE=radicle -e RADICLE_DID_CLAIM=radicle_did)
 reader=(-H "Authorization: Bearer $(cat allowed.jwt)")
 owner=(-H "Authorization: Bearer $(cat delegate.jwt)")
 denied=(-H "Authorization: Bearer $(cat other.jwt)")

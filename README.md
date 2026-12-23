@@ -42,10 +42,10 @@ issuer and audience. It checks the not-before time when present.
 
 | Setting | Meaning |
 | --- | --- |
-| FORGE_ISSUER | Exact HTTPS issuer URL |
-| FORGE_AUDIENCE | Audience dedicated to the gateway |
-| FORGE_JWKS_FILE | Read-only file of trusted public signing keys from that issuer |
-| FORGE_DID_CLAIM | Top-level claim containing one full Radicle DID |
+| RADICLE_ISSUER | Exact HTTPS issuer URL |
+| RADICLE_AUDIENCE | Audience dedicated to the gateway |
+| RADICLE_JWKS_FILE | Read-only file of trusted public signing keys from that issuer. Defaults to `/run/radicle-httpd/jwks.json` |
+| RADICLE_DID_CLAIM | Top-level claim containing one full Radicle DID |
 
 Only the identity administrator may control the DID claim. A user-editable
 claim would allow impersonation. Provision keys through a trusted channel.
@@ -81,9 +81,8 @@ Mount an initialized Radicle home at `/data`, writable by the container user
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -v "$RAD_HOME:/data" -v "$JWKS_FILE:/run/forge-jwks.json:ro" \
-  -e FORGE_ISSUER -e FORGE_AUDIENCE -e FORGE_DID_CLAIM \
-  -e FORGE_JWKS_FILE=/run/forge-jwks.json \
+  -v "$RAD_HOME:/data" -v "$JWKS_FILE:/run/radicle-httpd/jwks.json:ro" \
+  -e RADICLE_ISSUER -e RADICLE_AUDIENCE -e RADICLE_DID_CLAIM \
   radicle-httpd:local --listen 0.0.0.0:8080 --alias project "$RID"
 ```
 

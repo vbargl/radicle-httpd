@@ -149,10 +149,10 @@ index a25411c6504ceb783075e0f520d24962f2f593f4..2e2d44fd58b3e6451d4a8567f4d3adc2
  
 diff --git a/explorer/crates/radicle-httpd/src/auth.rs b/explorer/crates/radicle-httpd/src/auth.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b87c29506759f6100726974b527fedf84fdba986
+index 0000000000000000000000000000000000000000..83a930938636d915c428479558f42b59c2a25523
 --- /dev/null
 +++ b/explorer/crates/radicle-httpd/src/auth.rs
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,112 @@
 +use std::{env, fs};
 +
 +use anyhow::{ensure, Context};
@@ -194,21 +194,22 @@ index 0000000000000000000000000000000000000000..b87c29506759f6100726974b527fedf8
 +
 +impl Auth {
 +    pub(crate) fn load() -> anyhow::Result<Self> {
-+        let issuer = required("FORGE_ISSUER")?;
++        let issuer = required("RADICLE_ISSUER")?;
 +        ensure!(issuer.starts_with("https://"), "issuer must use HTTPS");
 +        let mut validation = Validation::new(Algorithm::RS256);
 +        validation.set_issuer(&[issuer]);
-+        validation.set_audience(&[required("FORGE_AUDIENCE")?]);
++        validation.set_audience(&[required("RADICLE_AUDIENCE")?]);
 +        validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
 +        validation.validate_nbf = true;
 +        validation.leeway = 0;
-+        let keys: JwkSet =
-+            serde_json::from_slice(&fs::read(required("FORGE_JWKS_FILE")?)?)?;
++        let jwks_path = env::var_os("RADICLE_JWKS_FILE")
++            .unwrap_or_else(|| "/run/radicle-httpd/jwks.json".into());
++        let keys: JwkSet = serde_json::from_slice(&fs::read(jwks_path)?)?;
 +        ensure!(!keys.keys.is_empty(), "empty JWKS");
 +        Ok(Self {
 +            keys,
 +            validation,
-+            claim: required("FORGE_DID_CLAIM")?,
++            claim: required("RADICLE_DID_CLAIM")?,
 +        })
 +    }
 +
@@ -248,7 +249,7 @@ index 0000000000000000000000000000000000000000..b87c29506759f6100726974b527fedf8
 +            return (
 +                StatusCode::UNAUTHORIZED,
 +                [
-+                    ("www-authenticate", "Bearer realm=forge"),
++                    ("www-authenticate", "Bearer realm=radicle"),
 +                    ("cache-control", "no-store"),
 +                ],
 +            )

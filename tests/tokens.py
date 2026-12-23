@@ -32,7 +32,7 @@ now = int(time.time())
 
 def issue(name, signing_key=signer, typ="at+jwt", **overrides):
     header = dict(alg="RS256", kid="test", typ=typ)
-    claims = dict(iss="https://issuer.invalid", aud="forge", sub="fixture",
+    claims = dict(iss="https://issuer.invalid", aud="radicle", sub="fixture",
                   exp=now + 600, iat=now, radicle_did=allowed)
     claims.update(overrides)
     body = ".".join(encode(json.dumps(x).encode()) for x in (header, claims))
