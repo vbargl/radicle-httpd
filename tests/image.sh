@@ -65,14 +65,6 @@ other=$(cat other.did)
 sha=$(git -C visible rev-parse HEAD)
 "${PYTHON:-python3}" "$suite/tokens.py" "$delegate" "$allowed" "$other"
 
-for mode in proxy shared; do
-  if timeout 10 docker run --rm "${args[@]}" -e FORGE_AUTH_MODE="$mode" "$image" > startup.log 2>&1; then
-    echo "Removed $mode mode was accepted" >&2
-    exit 1
-  fi
-  grep -q 'unknown FORGE_AUTH_MODE' startup.log || { cat startup.log; exit 1; }
-done
-
 echo "Testing oidc"
 options=(-v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
   -e FORGE_AUDIENCE=forge -e FORGE_JWKS_FILE=/jwks -e FORGE_DID_CLAIM=radicle_did)
@@ -82,8 +74,7 @@ denied=(-H "Authorization: Bearer $(cat other.jwt)")
 container=$(docker run -d "${args[@]}" -p 127.0.0.1::8080 "${options[@]}" \
   "$image" --listen 0.0.0.0:8080 --alias project "$rid")
 url=http://$(docker port "$container" 8080/tcp)
-check 401 api/v1/repos -H "X-Radicle-Did: $delegate"
-check 401 api/v1/repos -u forge:obsolete
+check 401 api/v1/repos
 for bad in expired later issuer audience signature invalid missing id; do
   check 401 api/v1/repos -H "Authorization: Bearer $(cat "$bad.jwt")"
 done

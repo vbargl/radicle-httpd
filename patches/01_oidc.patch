@@ -149,10 +149,10 @@ index a25411c6504ceb783075e0f520d24962f2f593f4..2e2d44fd58b3e6451d4a8567f4d3adc2
  
 diff --git a/explorer/crates/radicle-httpd/src/auth.rs b/explorer/crates/radicle-httpd/src/auth.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ef554ed026304f3c6e8b6a5c31f3097d1794c072
+index 0000000000000000000000000000000000000000..b87c29506759f6100726974b527fedf84fdba986
 --- /dev/null
 +++ b/explorer/crates/radicle-httpd/src/auth.rs
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,111 @@
 +use std::{env, fs};
 +
 +use anyhow::{ensure, Context};
@@ -194,8 +194,6 @@ index 0000000000000000000000000000000000000000..ef554ed026304f3c6e8b6a5c31f3097d
 +
 +impl Auth {
 +    pub(crate) fn load() -> anyhow::Result<Self> {
-+        let mode = env::var("FORGE_AUTH_MODE").unwrap_or_else(|_| "oidc".into());
-+        ensure!(mode == "oidc", "unknown FORGE_AUTH_MODE");
 +        let issuer = required("FORGE_ISSUER")?;
 +        ensure!(issuer.starts_with("https://"), "issuer must use HTTPS");
 +        let mut validation = Validation::new(Algorithm::RS256);
