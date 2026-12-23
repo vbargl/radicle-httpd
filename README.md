@@ -7,13 +7,13 @@ commit [11cf896b](https://github.com/radicle-dev/radicle-gui/commit/11cf896b903f
 
 ## Patch sequence
 
-Nix applies the patches listed in [patches/series](patches/series) from top
-to bottom while building in the Nix store. Paths in each patch are relative
-to the submodule root. [oidc.patch](patches/oidc.patch) carries the existing
+Nix applies files named `NN_<name>.patch` from [patches/](patches/)
+in filename order while building in the Nix store. Paths in each patch are relative
+to the submodule root. [01_oidc.patch](patches/01_oidc.patch) carries the existing
 OIDC, trusted proxy and shared credential support from the previous fork.
 
 For an upgrade, check out the next upstream HTTP release commit in
-`radicle-gui`, refresh the patches in series order, and update the
+`radicle-gui`, refresh the patches in filename order, and update the
 `nixpkgs` pin to a revision packaging the same HTTP daemon version.
 Commit the gitlink and patch updates together. If a patch introduces a crate
 absent from the upstream workspace vendor tree, update the Nix dependency

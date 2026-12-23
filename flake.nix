@@ -10,7 +10,10 @@
       releases = builtins.filter (match: match != null)
         (map (builtins.match "## radicle-httpd [+] radicle-search ([0-9]+[.][0-9]+[.][0-9]+)") changelog);
       version = builtins.head (builtins.head releases);
-      series = pkgs.lib.splitString "\n" (builtins.readFile ./patches/series);
+      patchFiles = builtins.readDir ./patches;
+      patchNames = builtins.filter
+        (name: patchFiles.${name} == "regular" && builtins.match "[0-9][0-9]_.*[.]patch" name != null)
+        (builtins.attrNames patchFiles);
       patched = pkgs.applyPatches {
         name = "radicle-gui-patched-${version}";
         src = pkgs.lib.fileset.toSource {
@@ -21,7 +24,7 @@
             (upstream + "/explorer/Cargo.lock")
           ];
         };
-        patches = map (name: ./patches + "/${name}") (builtins.filter (name: name != "") series);
+        patches = map (name: ./patches + "/${name}") patchNames;
       };
       server = assert pkgs.radicle-httpd.version == version;
         pkgs.radicle-httpd.overrideAttrs (old: {
