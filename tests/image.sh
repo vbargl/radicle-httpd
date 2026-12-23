@@ -89,65 +89,54 @@ other=$(cat other.did)
 sha=$(git -C visible rev-parse HEAD)
 "${PYTHON:-python3}" "$suite/tokens.py" "$delegate" "$allowed" "$other"
 
-for mode in proxy oidc; do
-  echo "Testing $mode"
-  options=(-e FORGE_AUTH_MODE="$mode")
-  if [[ $mode == proxy ]]; then
-    options+=(-e FORGE_PROXY_TOKEN_FILE=/token)
-    proxy=(-H "Authorization: Bearer $(cat token)")
-    reader=("${proxy[@]}" -H "X-Radicle-Did: $allowed")
-    owner=("${proxy[@]}" -H "X-Radicle-Did: $delegate")
-    denied=("${proxy[@]}" -H "X-Radicle-Did: $other")
-  else
-    options+=(-v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
-      -e FORGE_AUDIENCE=forge -e FORGE_JWKS_FILE=/jwks -e FORGE_DID_CLAIM=radicle_did)
-    reader=(-H "Authorization: Bearer $(cat allowed.jwt)")
-    owner=(-H "Authorization: Bearer $(cat delegate.jwt)")
-    denied=(-H "Authorization: Bearer $(cat other.jwt)")
-  fi
-  container=$(docker run -d "${args[@]}" -p 127.0.0.1::8080 "${options[@]}" \
-    "$image" --listen 0.0.0.0:8080 --alias project "$rid")
-  url=http://$(docker port "$container" 8080/tcp)
-  check 401 api/v1/repos -H "X-Radicle-Did: $delegate"
-  check 401 api/v1/repos "${auth[@]}"
-  check 401 api/v1/repos "${reader[@]}" -H "X-Radicle-Did: $delegate"
-  if [[ $mode == oidc ]]; then
-    for bad in expired later issuer audience signature invalid missing id; do
-      check 401 api/v1/repos -H "Authorization: Bearer $(cat "$bad.jwt")"
-    done
-  else
-    check 401 api/v1/repos "${proxy[@]}"
-    check 401 api/v1/repos -H 'Authorization: Bearer bad' -H "X-Radicle-Did: $delegate"
-  fi
-  check 200 "api/v1/repos/$hidden" "${owner[@]}"
-  check 404 "api/v1/repos/$hidden" "${reader[@]}"
-  check 404 api/v1/node/policies/repos "${reader[@]}"
-  for path in "api/v1/repos/$rid" "api/v1/repos/$rid/tree/$sha/" "raw/$rid/head/marker" 'project.git/info/refs?service=git-upload-pack'; do
-    check 200 "$path" "${reader[@]}"
-    check 404 "$path" "${denied[@]}"
-  done
-  check 200 'api/v1/repos?show=all' "${reader[@]}"
-  grep -q "$rid" body
-  if grep -q "$hidden" body; then exit 1; fi
-  check 200 'api/v1/repos?show=all' "${denied[@]}"
-  jq -e 'length == 0' body
-  tree="$url/api/v1/repos/$rid/tree/$sha/"
-  for _ in {1..5}; do
-    curl -sS -o /dev/null -w '%{http_code}' "${reader[@]}" "$tree" > granted &
-    granted_pid=$!
-    curl -sS -o /dev/null -w '%{http_code}' "${denied[@]}" "$tree" > refused &
-    refused_pid=$!
-    wait "$granted_pid"
-    wait "$refused_pid"
-    [[ $(cat granted) == 200 && $(cat refused) == 404 ]]
-  done
-  git_headers=()
-  for ((i=1; i<${#reader[@]}; i+=2)); do
-    git_headers+=(-c "http.extraHeader=${reader[i]}")
-  done
-  git "${git_headers[@]}" clone -q "$url/project.git" "checkout-$mode"
-  cmp visible/marker "checkout-$mode/marker"
-  docker rm -f "$container" >/dev/null
-  container=
-  echo "PASS $mode"
+if timeout 10 docker run --rm "${args[@]}" -e FORGE_AUTH_MODE=proxy "$image" > startup.log 2>&1; then
+  echo 'Removed proxy mode was accepted' >&2
+  exit 1
+fi
+grep -q 'unknown FORGE_AUTH_MODE' startup.log || { cat startup.log; exit 1; }
+
+echo "Testing oidc"
+options=(-e FORGE_AUTH_MODE=oidc -v "$work/jwks:/jwks:ro" -e FORGE_ISSUER=https://issuer.invalid
+  -e FORGE_AUDIENCE=forge -e FORGE_JWKS_FILE=/jwks -e FORGE_DID_CLAIM=radicle_did)
+reader=(-H "Authorization: Bearer $(cat allowed.jwt)")
+owner=(-H "Authorization: Bearer $(cat delegate.jwt)")
+denied=(-H "Authorization: Bearer $(cat other.jwt)")
+container=$(docker run -d "${args[@]}" -p 127.0.0.1::8080 "${options[@]}" \
+  "$image" --listen 0.0.0.0:8080 --alias project "$rid")
+url=http://$(docker port "$container" 8080/tcp)
+check 401 api/v1/repos -H "X-Radicle-Did: $delegate"
+check 401 api/v1/repos "${auth[@]}"
+for bad in expired later issuer audience signature invalid missing id; do
+  check 401 api/v1/repos -H "Authorization: Bearer $(cat "$bad.jwt")"
 done
+check 200 "api/v1/repos/$hidden" "${owner[@]}"
+check 404 "api/v1/repos/$hidden" "${reader[@]}"
+check 404 api/v1/node/policies/repos "${reader[@]}"
+for path in "api/v1/repos/$rid" "api/v1/repos/$rid/tree/$sha/" "raw/$rid/head/marker" 'project.git/info/refs?service=git-upload-pack'; do
+  check 200 "$path" "${reader[@]}"
+  check 404 "$path" "${denied[@]}"
+done
+check 200 'api/v1/repos?show=all' "${reader[@]}"
+grep -q "$rid" body
+if grep -q "$hidden" body; then exit 1; fi
+check 200 'api/v1/repos?show=all' "${denied[@]}"
+jq -e 'length == 0' body
+tree="$url/api/v1/repos/$rid/tree/$sha/"
+for _ in {1..5}; do
+  curl -sS -o /dev/null -w '%{http_code}' "${reader[@]}" "$tree" > granted &
+  granted_pid=$!
+  curl -sS -o /dev/null -w '%{http_code}' "${denied[@]}" "$tree" > refused &
+  refused_pid=$!
+  wait "$granted_pid"
+  wait "$refused_pid"
+  [[ $(cat granted) == 200 && $(cat refused) == 404 ]]
+done
+git_headers=()
+for ((i=1; i<${#reader[@]}; i+=2)); do
+  git_headers+=(-c "http.extraHeader=${reader[i]}")
+done
+git "${git_headers[@]}" clone -q "$url/project.git" "checkout-oidc"
+cmp visible/marker "checkout-oidc/marker"
+docker rm -f "$container" >/dev/null
+container=
+echo "PASS oidc"

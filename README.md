@@ -10,7 +10,7 @@ commit [11cf896b](https://github.com/radicle-dev/radicle-gui/commit/11cf896b903f
 Nix applies files named `NN_<name>.patch` from [patches/](patches/)
 in filename order while building in the Nix store. Paths in each patch are relative
 to the submodule root. [01_oidc.patch](patches/01_oidc.patch) carries the existing
-OIDC, trusted proxy and shared credential support from the previous fork.
+OIDC and shared credential support from the previous fork.
 
 For an upgrade, check out the next upstream HTTP release commit in
 `radicle-gui`, refresh the patches in filename order, and update the
@@ -59,20 +59,10 @@ Include both keys during rollover. There is no automatic discovery, JWKS
 refresh, login redirect, token renewal or introspection. Readers must obtain
 fresh tokens from the issuer. Use short lifetimes to bound revocation delay.
 
-### proxy
-
-A trusted reverse proxy authenticates the client and sends exactly one
-`X-Radicle-Did` header and `Authorization: Bearer <proxy-secret>`.
-Set `FORGE_PROXY_TOKEN_FILE` to the mounted file holding that random secret.
-Use at least 32 printable ASCII characters without spaces. Keep it exclusive
-to the proxy and gateway. Restrict ingress to the proxy and strip all incoming
-identity and authorization headers before inserting trusted values.
-
-In both DID modes, the current repository identity document controls reads.
-A private repository allows its delegates and explicitly allowed DIDs.
-The server trusts the issuer or proxy to bind the caller to that DID.
-HTTP readers do not sign requests with Radicle keys. The shared repository
-list does not apply to DID modes.
+The current repository identity document controls reads. A private repository
+allows its delegates and explicitly allowed DIDs. The server trusts the issuer
+to bind the caller to that DID. The shared repository list does not apply to
+OIDC mode.
 
 ### shared
 
