@@ -87,7 +87,7 @@ allowed=$(cat allowed.did)
 other=$(cat other.did)
 (cd visible && rad id update --allow "$allowed" --title Allow --description fixture --no-confirm)
 sha=$(git -C visible rev-parse HEAD)
-/usr/bin/python3 "$suite/tokens.py" "$delegate" "$allowed" "$other"
+"${PYTHON:-python3}" "$suite/tokens.py" "$delegate" "$allowed" "$other"
 
 for mode in proxy oidc; do
   echo "Testing $mode"

@@ -37,6 +37,8 @@ jobs:
       - name: Install test dependencies
         run: /usr/bin/python3 -c "import cryptography" || (sudo apt-get update -qq && sudo apt-get install -y python3-cryptography)
       - name: Test authenticated Git and API access
+        env:
+          PYTHON: /usr/bin/python3
         run: tests/image.sh
       - name: Publish tested image
         if: github.ref_type == 'tag'
