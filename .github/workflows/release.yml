@@ -1,0 +1,59 @@
+name: Release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: cachix/install-nix-action@6318fe6cd5deb648d66c8525c509e1bf68284989
+      - name: Match release tag to upstream HTTP daemon version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(nix eval --raw "git+file://$PWD?submodules=1#default.version")
+          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "Release tag $GITHUB_REF_NAME must match v$version" >&2
+            exit 1
+          fi
+      - name: Build with upstream tests
+        run: |
+          nix build --no-write-lock-file -L "git+file://$PWD?submodules=1#image"
+          docker load < result
+      - name: Install test dependencies
+        run: /usr/bin/python3 -c "import cryptography" || (sudo apt-get update -qq && sudo apt-get install -y python3-cryptography)
+      - name: Test authenticated Git and API access
+        run: tests/image.sh
+      - name: Publish tested image
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          nix shell --inputs-from . nixpkgs#skopeo -c bash -euo pipefail <<'SCRIPT'
+          auth="$RUNNER_TEMP/registry.json"
+          trap 'rm -f "$auth"' EXIT
+          echo "$GH_TOKEN" | skopeo login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          target="$image:sha-$GITHUB_SHA"
+          skopeo copy --retry-times 3 --authfile "$auth" --digestfile digest \
+            "docker-archive:$(readlink -f result)" "docker://$target"
+          test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$target")"
+          skopeo copy --retry-times 3 --preserve-digests --authfile "$auth" \
+            "docker://$target" "docker://$image:$GITHUB_REF_NAME"
+          test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$image:$GITHUB_REF_NAME")"
+          echo "Published \`$image@$(cat digest)\`" >> "$GITHUB_STEP_SUMMARY"
+          SCRIPT

@@ -1,0 +1,3 @@
+[submodule "radicle-gui"]
+	path = radicle-gui
+	url = https://github.com/radicle-dev/radicle-gui.git
