@@ -81,6 +81,8 @@ done
 check 200 "api/v1/repos/$hidden" "${owner[@]}"
 check 404 "api/v1/repos/$hidden" "${reader[@]}"
 check 404 api/v1/node/policies/repos "${reader[@]}"
+check 200 "api/v1/node/policies/repos/$rid" "${reader[@]}"
+check 404 "api/v1/node/policies/repos/$hidden" "${reader[@]}"
 for path in "api/v1/repos/$rid" "api/v1/repos/$rid/tree/$sha/" "raw/$rid/head/marker" 'project.git/info/refs?service=git-upload-pack'; do
   check 200 "$path" "${reader[@]}"
   check 404 "$path" "${denied[@]}"

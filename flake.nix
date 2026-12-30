@@ -41,6 +41,8 @@
             CARGO_PROFILE_RELEASE_LTO = "false";
           };
         });
+      # Reads its settings when it starts instead of having them built in.
+      explorer = pkgs.radicle-explorer.overrideAttrs { VITE_RUNTIME_CONFIG = "true"; };
     in {
       packages.x86_64-linux = {
         default = server;
@@ -58,6 +60,25 @@
             Labels = {
               "org.opencontainers.image.source" = "https://github.com/vbargl/radicle-httpd";
               "org.opencontainers.image.version" = version;
+            };
+          };
+        };
+        # Explorer's static frontend. Mount its settings as /srv/config.json.
+        explorer-image = pkgs.dockerTools.buildLayeredImage {
+          name = "radicle-explorer";
+          tag = "local";
+          # Real files: the server does not follow links out of its root.
+          extraCommands = "cp -r --no-preserve=mode ${explorer} srv";
+          config = {
+            User = "1000:1000";
+            Entrypoint = [
+              "${pkgs.lib.getExe pkgs.static-web-server}"
+              "--root=/srv" "--page-fallback=/srv/index.html" "--health"
+            ];
+            Cmd = [ "--port=8080" ];
+            Labels = {
+              "org.opencontainers.image.source" = "https://github.com/vbargl/radicle-httpd";
+              "org.opencontainers.image.version" = explorer.version;
             };
           };
         };

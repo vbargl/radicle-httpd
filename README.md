@@ -88,15 +88,23 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 
 - Git clients can fetch `/project.git` or `/<rid>.git`.
 - Explorer clients can query `/api/v1/repos?show=all` and `/api/v1/repos/<rid>`.
-- The image contains the HTTP server only. It does not include Explorer's frontend.
+- The image contains the HTTP server only. Explorer's frontend is a second image.
+
+## Explorer's frontend
+
+`nix build .#explorer-image` packages the static pages of the pinned nixpkgs'
+Explorer, served on port 8080. Mount its settings as `/srv/config.json`. Serve it and
+the daemon's `/api` and `/raw` under one name, behind a proxy which signs the
+reader in and adds the bearer token.
 
 ## Publishing
 
 [Release CI](.github/workflows/release.yml) builds and tests the image on
 pushes to main, pull requests and release tags. Push `v<version>` to publish
-a versioned image. The workflow compares the tag with the daemon version
+the versioned images, or `v<version>-<revision>` for another build of the same
+upstream version. The workflow compares the tag with the daemon version
 in the pinned upstream changelog before building. Upstream injects this
 release version through `RADICLE_HTTPD_VERSION` when building the daemon.
 
-Images are published to `ghcr.io/vbargl/radicle-httpd` under the exact version
-tag and a `sha-<commit>` tag. The workflow reports the registry digest.
+Images are published to `ghcr.io/vbargl/radicle-httpd` and
+`ghcr.io/vbargl/radicle-explorer` under the exact version tag and a `sha-<commit>` tag. The workflow reports the registry digest.

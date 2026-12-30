@@ -26,14 +26,15 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           version=$(nix eval --raw "git+file://$PWD?submodules=1#default.version")
-          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME must match v$version" >&2
+          if [[ ! $GITHUB_REF_NAME =~ ^v"$version"(-[0-9]+)?$ ]]; then
+            echo "Release tag $GITHUB_REF_NAME must match v$version or v$version-<revision>" >&2
             exit 1
           fi
       - name: Build with upstream tests
         run: |
           nix build --no-write-lock-file -L "git+file://$PWD?submodules=1#image"
           docker load < result
+          nix build --no-write-lock-file -L -o explorer "git+file://$PWD?submodules=1#explorer-image"
       - name: Install test dependencies
         run: /usr/bin/python3 -c "import cryptography" || (sudo apt-get update -qq && sudo apt-get install -y python3-cryptography)
       - name: Test authenticated Git and API access
@@ -49,13 +50,16 @@ jobs:
           auth="$RUNNER_TEMP/registry.json"
           trap 'rm -f "$auth"' EXIT
           echo "$GH_TOKEN" | skopeo login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          target="$image:sha-$GITHUB_SHA"
-          skopeo copy --retry-times 3 --authfile "$auth" --digestfile digest \
-            "docker-archive:$(readlink -f result)" "docker://$target"
-          test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$target")"
-          skopeo copy --retry-times 3 --preserve-digests --authfile "$auth" \
-            "docker://$target" "docker://$image:$GITHUB_REF_NAME"
-          test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$image:$GITHUB_REF_NAME")"
-          echo "Published \`$image@$(cat digest)\`" >> "$GITHUB_STEP_SUMMARY"
+          publish() { # archive image
+            local target="$2:sha-$GITHUB_SHA"
+            skopeo copy --retry-times 3 --authfile "$auth" --digestfile digest \
+              "docker-archive:$(readlink -f "$1")" "docker://$target"
+            test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$target")"
+            skopeo copy --retry-times 3 --preserve-digests --authfile "$auth" \
+              "docker://$target" "docker://$2:$GITHUB_REF_NAME"
+            test "$(cat digest)" = "$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$2:$GITHUB_REF_NAME")"
+            echo "Published \`$2@$(cat digest)\`" >> "$GITHUB_STEP_SUMMARY"
+          }
+          publish result "ghcr.io/${GITHUB_REPOSITORY,,}"
+          publish explorer "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/radicle-explorer"
           SCRIPT

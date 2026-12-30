@@ -115,16 +115,17 @@ index 8f5c46a9f65d1ad1aea8ec0b95960f52c2962152..40b964823bfaf4e5efc520136775745c
      let policies = ctx.profile.policies()?;
      let policies = policies.seed_policies()?.collect::<Result<Vec<_>, _>>()?;
  
-@@ -175,6 +183,9 @@ async fn node_policies_repo_handler(
-     State(ctx): State<Context>,
+@@ -176,6 +184,10 @@ async fn node_policies_repo_handler(
      Path(rid): Path<String>,
  ) -> impl IntoResponse {
-+    if crate::auth::READER.try_with(|_| ()).is_ok() {
-+        return Err(Error::NotFound);
-+    }
      let rid = ctx.resolve_repo(&rid)?;
++    if crate::auth::READER.try_with(|_| ()).is_ok() {
++        // A reader learns the policy only of a repo they can see.
++        ctx.repo(rid)?;
++    }
      let policies = ctx.profile.policies()?;
      let policy = policies.seed_policy(&rid)?;
+ 
 diff --git a/explorer/crates/radicle-httpd/src/api/v1/repos.rs b/explorer/crates/radicle-httpd/src/api/v1/repos.rs
 index a25411c6504ceb783075e0f520d24962f2f593f4..2e2d44fd58b3e6451d4a8567f4d3adc2d92201c1 100644
 --- a/explorer/crates/radicle-httpd/src/api/v1/repos.rs
